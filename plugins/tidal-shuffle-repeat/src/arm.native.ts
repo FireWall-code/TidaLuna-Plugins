@@ -63,19 +63,98 @@ function load(): SmtcNative {
 
 const MEDIA_FLAG = "--disable-features=MediaSessionService,HardwareMediaKeyHandling";
 
+const loadElectron = (): any => createRequire(path.join(os.tmpdir(), "smtc-bridge", "resolver.js"))("electron");
+
+const tidalContents = (): any => loadElectron().webContents.getAllWebContents().find((wc: any) => /tidal.com/.test(wc.getURL()));
+
+// Chromium only publishes its own SMTC session because TIDAL's preload plays a
+// silent looping <audio> (window.nativeInterface.audioHack). That element lives
+// in the preload's isolated world (id 999), out of reach of the renderer, so the
+// main process patches play/pause there: the first call on the silent element
+// unloads it, Chromium loses its only player and drops its session, and ours
+// stays the only one, with no launch flag and no restart.
+const PRELOAD_WORLD = 999;
+
+const SILENCE_HACK = `(() => {
+	const proto = HTMLMediaElement.prototype;
+	const state = proto.__tidalMediaControls ?? (proto.__tidalMediaControls = { play: proto.play, pause: proto.pause, silenced: [] });
+	const isHack = (el) => el.__tmcSrc !== undefined || (String(el.src).startsWith("data:audio/mp3;base64,") && el.loop && el.volume === 0);
+	const silence = (el) => {
+		if (el.__tmcSrc !== undefined) return;
+		el.__tmcSrc = el.src;
+		state.pause.call(el);
+		el.removeAttribute("src");
+		el.load();
+		state.silenced.push(el);
+	};
+	proto.play = function () {
+		if (isHack(this)) {
+			silence(this);
+			return Promise.resolve();
+		}
+		return state.play.apply(this, arguments);
+	};
+	proto.pause = function () {
+		if (isHack(this)) return silence(this);
+		return state.pause.apply(this, arguments);
+	};
+	return true;
+})()`;
+
+const SILENCED_COUNT = `HTMLMediaElement.prototype.__tidalMediaControls?.silenced.length ?? 0`;
+
+const RESTORE_HACK = `(() => {
+	const proto = HTMLMediaElement.prototype;
+	const state = proto.__tidalMediaControls;
+	if (!state) return 0;
+	proto.play = state.play;
+	proto.pause = state.pause;
+	for (const el of state.silenced) {
+		el.src = el.__tmcSrc;
+		delete el.__tmcSrc;
+	}
+	delete proto.__tidalMediaControls;
+	return state.silenced.length;
+})()`;
+
+/** Removes Chromium's own SMTC session in place. ok=false means the hack was not where it is expected. */
+export async function silenceChromiumSession(): Promise<{ ok: boolean; detail: string }> {
+	try {
+		const wc = tidalContents();
+		if (!wc) return { ok: false, detail: "TIDAL window not found" };
+		await wc.executeJavaScriptInIsolatedWorld(PRELOAD_WORLD, [{ code: SILENCE_HACK }]);
+		// Going through TIDAL's own API reaches the element without knowing where the preload keeps it.
+		await wc.executeJavaScript("window.nativeInterface?.audioHack?.pause?.()");
+		const silenced = await wc.executeJavaScriptInIsolatedWorld(PRELOAD_WORLD, [{ code: SILENCED_COUNT }]);
+		return silenced > 0 ? { ok: true, detail: "Chromium media session silenced in place" } : { ok: false, detail: "TIDAL's silent audio element was not found" };
+	} catch (e) {
+		return { ok: false, detail: String((e as Error)?.message ?? e) };
+	}
+}
+
+/** Gives TIDAL its silent audio element back, for when the plugin unloads. */
+export async function restoreChromiumSession(): Promise<number> {
+	try {
+		return (await tidalContents()?.executeJavaScriptInIsolatedWorld(PRELOAD_WORLD, [{ code: RESTORE_HACK }])) ?? 0;
+	} catch {
+		return 0;
+	}
+}
+
 /**
- * Ensure TIDAL is running with Chromium's media session disabled. If the flag
- * isn't already in argv, relaunch the app with it (one quick restart) so OUR
- * SMTC session becomes the only one. Returns relaunching=true if it triggered a
- * restart (caller should stop init in that case).
+ * Makes sure our SMTC session is the only one. Chromium's session is silenced in
+ * place; only if that fails is TIDAL relaunched once with the launch flag that
+ * disables Chromium's media session. Returns relaunching=true in that case
+ * (caller should stop init).
  */
 export async function ensureChromiumDisabled(): Promise<{ relaunching: boolean; reason: string }> {
 	try {
 		if (process.argv.some((a) => a.includes("MediaSessionService"))) {
 			return { relaunching: false, reason: "flag already active" };
 		}
-		const base = path.join(os.tmpdir(), "smtc-bridge", "resolver.js");
-		const electron: any = createRequire(base)("electron");
+		const silenced = await silenceChromiumSession();
+		if (silenced.ok) return { relaunching: false, reason: silenced.detail };
+		const electron: any = loadElectron();
 		const args = process.argv.slice(1).filter((a) => !a.includes("MediaSessionService"));
 		args.push(MEDIA_FLAG);
 		electron.app.relaunch({ args });

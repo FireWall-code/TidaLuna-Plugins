@@ -29,14 +29,18 @@ hardware, widgets, scrobblers, and any other SMTC consumer.
   compiled `.node` is embedded (base64) so the plugin is self-contained.
 - The renderer drives TIDAL via `@luna/lib`'s `PlayState` and mirrors TIDAL's
   state + metadata back onto the session.
-- Chromium's own (limited) media session is disabled via
-  `--disable-features=MediaSessionService,HardwareMediaKeyHandling`; the plugin
-  relaunches TIDAL once with this flag if needed.
+- Chromium only publishes its own (limited) media session because TIDAL's
+  preload plays a silent looping `<audio>` element. The plugin unloads that
+  element from the preload's isolated world, so its session is the only one,
+  with no launch flag and **no TIDAL restart**. If that ever fails (a TIDAL
+  update changing the preload), it falls back to relaunching TIDAL once with
+  `--disable-features=MediaSessionService,HardwareMediaKeyHandling`.
 
 ## Settings
 
-- **Optimize startup (avoid restarts)** — writes the flag into TIDAL's autostart
-  command so every launch already carries it (no relaunch after the first time).
+- **Add the launch flag to autostart (fallback)** — not needed in normal use.
+  Only matters if the plugin ever has to fall back to the relaunch: it writes the
+  flag into TIDAL's autostart command so autostarted launches already carry it.
   Reversible by turning the toggle off.
 
 ## Notes

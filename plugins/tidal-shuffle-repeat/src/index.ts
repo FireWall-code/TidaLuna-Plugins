@@ -6,6 +6,7 @@ import {
 	persistFlag,
 	pollRequests,
 	pushState,
+	restoreChromiumSession,
 	setPlaying,
 	updateMetadata,
 	updateTimeline,
@@ -103,6 +104,8 @@ ensureChromiumDisabled()
 			trace.log("Chromium media not disabled — relaunching TIDAL with flag…");
 			return null;
 		}
+		trace.log(`media session: ${flag.reason}`);
+		unloads.add(() => void restoreChromiumSession());
 		// Keep the autostart entry patched if the user opted in (no relaunch next time).
 		if (settings.optimizeStartup) {
 			void persistFlag().then((p) => trace.log(`persist: ${p.detail}`));

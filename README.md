@@ -20,7 +20,7 @@ so media flyouts and other SMTC consumers work properly instead of half-working.
 - Smooth seekbar (event-driven timeline with OS extrapolation)
 - Works with [FluentFlyout](https://github.com/unchihugo/FluentFlyout), ModernFlyout, the
   native flyout and the lock screen
-- Optional startup optimization so it works with no relaunch
+- Works from the first launch, without restarting TIDAL
 
 ### TidalAPI
 

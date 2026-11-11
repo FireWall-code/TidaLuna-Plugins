@@ -18,8 +18,8 @@ export const Settings = () => {
 	return (
 		<LunaSettings>
 			<LunaSwitchSetting
-				title="Optimize startup (avoid restarts)"
-				desc="Adds the flag that disables Chromium's media session to TIDAL's autostart command, so shuffle and repeat work immediately with no relaunch. Modifies TIDAL's autostart entry (reversible by turning this off)."
+				title="Add the launch flag to autostart (fallback)"
+				desc="Not needed in normal use: the plugin removes Chromium's media session without restarting TIDAL. Only if that ever fails does it relaunch TIDAL with a flag, and this setting adds that flag to TIDAL's autostart entry to avoid the relaunch. Reversible by turning this off."
 				checked={optimize}
 				onChange={onChange}
 			/>
